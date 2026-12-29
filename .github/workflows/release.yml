@@ -1,0 +1,31 @@
+name: Foundry release
+on:
+  push:
+    branches: [main]
+    paths: [module.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: foundry-release
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash package.sh
+      - name: Publish verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version module.json)
+          gh release create "v$version" dist/module.json dist/kob-clear-ring.zip --target "$GITHUB_SHA" --title "KoB – Clear Ring $version" --generate-notes --latest
+          gh release download "v$version" --dir verify
+          cmp dist/module.json verify/module.json
+          cmp dist/kob-clear-ring.zip verify/kob-clear-ring.zip
+          for asset in module.json kob-clear-ring.zip; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$asset" | cmp - "dist/$asset"
+          done
+          curl -fsSL --retry 5 --retry-all-errors "$(jq -r .download dist/module.json)" | cmp - dist/kob-clear-ring.zip
